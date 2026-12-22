@@ -1,0 +1,1 @@
+{"name":"native-overlay","version-string":"1.0","dependencies":["boost-asio","boost-beast","nlohmann-json","webview2"],"features":{"speech":{"description":"Offline dictation","dependencies":["whisper-cpp"]}}}

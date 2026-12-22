@@ -1,0 +1,106 @@
+<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Native Overlay</title>
+<style>
+*{box-sizing:border-box}body{background:#101523;color:#dde6ff;font:16px system-ui;margin:auto;max-width:560px;padding:12px;display:grid;gap:9px;grid-template-columns:1fr 1fr;height:100dvh;grid-template-rows:minmax(156px,1fr) 48px 46px 52px 14dvh 54px 48px}
+button,textarea,div{background:#222e45;color:inherit;border:1px solid #35425b;border-radius:17px;font:inherit;padding:12px}
+button,div{touch-action:none;user-select:none;-webkit-user-select:none}
+div,textarea{grid-column:span 2}div{display:grid;place-items:center;color:#97a8c7;background:radial-gradient(#35425b 1px, transparent 1px) 0 0/16px 16px}
+button:active{background:#49638f}#send{background:#77ebcb;color:#102631;font-weight:700}button:disabled{opacity:.38}
+#stop{color:#ffbab0;border-color:#884e54;padding:6px}#pad{align-content:center;gap:14px}#signal{color:#77ebcb}#listen.active{background:#12644f;color:white}
+section{display:grid;grid-column:span 2;grid-template-columns:repeat(4,1fr);gap:5px}section button,#through{padding:3px;font-size:14px}#through.active{background:#12644f}#clear{color:#ffbab0;border-color:#884e54}#shot{color:#77ebcb}button{touch-action:none;-webkit-touch-callout:none}
+label{grid-column:span 2;display:flex;align-items:center;gap:12px;padding:0 6px;font-size:14px}input{flex:1;min-width:0;accent-color:#77ebcb;height:40px;touch-action:none}output{width:42px;text-align:right;color:#77ebcb}#send{padding:4px;font-size:14px}#abort{position:fixed;top:12px;left:5%;width:90%;background:#a42d40;color:white;z-index:5;font-weight:700;box-shadow:0 5px 22px #070a13}#through{touch-action:manipulation}
+header{grid-column:span 2;display:grid;grid-template-columns:minmax(0,1fr) clamp(150px,44vw,204px);align-items:center;gap:9px}
+#pad{grid-column:auto;height:100%;padding:6px;text-align:center;font-size:14px}
+nav{width:100%;aspect-ratio:1;position:relative;border-radius:50%;background:linear-gradient(#30425f,#192339);box-shadow:inset 0 0 0 2px #405471,0 4px 10px #090f1c}
+nav button{position:absolute;width:32%;height:32%;border:0;border-radius:50%;background:transparent;padding:0;font-size:20px;color:#c5d6f5;touch-action:none}
+#up,#down{left:34%}#down{bottom:0}#up{top:0}#left,#right{top:34%}#left{left:0}#right{right:0}
+#center{inset:33%;width:34%;height:34%;font-size:14px;font-weight:700;background:#77ebcb;color:#102631;box-shadow:0 0 0 4px #111d31}
+#center:active{background:#49b99d}
+</style>
+<header><div id=pad><strong id=signal aria-live=polite>Connecting</strong><span id=gesture>Swipe to scroll</span></div>
+<nav aria-label="Move overlay">
+<button id=up aria-label="Move up">&#9650;</button><button id=left aria-label="Move left">&#9664;</button>
+<button id=center>Hide</button>
+<button id=right aria-label="Move right">&#9654;</button><button id=down aria-label="Move down">&#9660;</button>
+</nav></header><section><button id=wm>Width &minus;</button><button id=wp>Width +</button><button id=hm>Height &minus;</button><button id=hp>Height +</button></section>
+<button id=shot>Screenshot</button><button id=clear>Clear</button>
+<button id=listen>Listen</button><button id=stop>Stop &amp; Send</button><textarea id=box maxlength=1300 placeholder="Type directly into the chat" aria-label="Message"></textarea><button id=send>Text Send and Ask</button><button id=through>Click-through</button>
+<label>Opacity <input id=opacity type=range min=22 max=100 value=100><output id=percent>100%</output></label>
+<button hidden id=abort aria-live=assertive>Cancel exit</button>
+<script>
+const el=id=>document.getElementById(id);
+let holdDelay=350,repeatTime=60;let editingUntil=0;
+el('opacity').oninput=()=>{
+ const v=Number(el('opacity').value);
+ editingUntil=Date.now()+800;
+ el('percent').textContent=v+'%';
+ write('opacity',v)
+};
+el('abort').onclick=()=>write('cancelExit');
+let socket,retry,watch,last,hold,repeat;
+function release(){clearTimeout(hold);clearInterval(repeat)}
+function enabled(on){el('opacity').disabled=!on;document.querySelectorAll('button').forEach(b=>b.disabled=!on)}
+let idle;
+function write(op,value,requestId){
+ if(op==='scroll'&&socket?.readyState===1){
+  el('gesture').textContent='Scrolling by phone';
+  clearTimeout(idle);idle=setTimeout(()=>el('gesture').textContent='Swipe to scroll',750)
+ }if(socket?.readyState===1 && socket.bufferedAmount<65536){socket.send(JSON.stringify({op,value,requestId}));return true}}
+let pendingEdit=false,pendingSend=null;
+function syncDraft(){
+ pendingSend=null;
+ pendingEdit=true;
+ if(socket?.readyState===1&&socket.bufferedAmount<65536){
+  write('draft',el('box').value);
+  pendingEdit=false
+ }
+}
+el('box').oninput=e=>{if(!e.isComposing)syncDraft()};
+el('box').oncompositionend=syncDraft;
+function connect(){
+ clearTimeout(retry);clearInterval(watch);release();enabled(false);
+ if(socket){socket.onclose=socket.onmessage=socket.onopen=null;socket.close()}
+ socket=new WebSocket('ws://'+location.host+location.pathname);
+ last=Date.now();
+ socket.onopen=()=>{enabled(true);write("ping");if(pendingEdit)syncDraft()};
+ socket.onmessage=e=>{last=Date.now();if(pendingEdit)syncDraft();const [msg,mode,pct,count,left,visibility,keyboard,delay,interval,required,sentId]=e.data.split('|');
+ if(pendingSend&&pendingSend.id===Number(sentId)&&el('box').value===pendingSend.text){el('box').value='';pendingSend=null}
+ if(pendingSend&&msg==='Preparing')pendingSend.preparing=true;
+ if(pendingSend?.preparing&&['Check draft','Check attachment','Check mic'].includes(msg))pendingSend=null;
+ el('center').textContent=visibility==='hidden'?'Show':'Hide';holdDelay=+delay||350;repeatTime=+interval||60;el('signal').textContent=keyboard==='2'?'Typing ON':keyboard==='1'?'Remote ON \u00b7 '+msg:msg;el('listen').classList.toggle('active',msg==='Listening');el('abort').hidden=!(Number(left)>0);
+ el('abort').textContent='Closing in '+left+'s \u00b7 Cancel exit';
+ if(pct&&Date.now()>editingUntil){el('opacity').value=pct;el('percent').textContent=pct+'%'}
+ el('through').textContent=Number(count)>0?'Tap '+((+required||3)-Number(count))+' more to turn off':'Click-through: '+mode;el('through').classList.toggle('active',mode==='On')};
+ socket.onclose=()=>{el("abort").hidden=true;el("signal").textContent="Reconnecting";enabled(false);release();clearInterval(watch);retry=setTimeout(connect,1500)};
+ watch=setInterval(()=>Date.now()-last>18000?connect():write('ping'),250)
+}
+window.addEventListener('online',connect);
+document.onvisibilitychange=()=>{release();if(!document.hidden && (socket.readyState!==1||Date.now()-last>12000))connect()};
+window.onblur=release;
+for(const [id,d] of [['wm','w-'],['wp','w+'],['hm','h-'],['hp','h+'],['up','Up'],['down','Down'],['left','Left'],['right','Right']]){
+ const command=/[+-]$/.test(d)?'resize':'move';
+ const b=el(id);
+ b.onpointerdown=e=>{release();b.setPointerCapture(e.pointerId);write(command,d);hold=setTimeout(()=>repeat=setInterval(()=>write(command,d),repeatTime),holdDelay)};
+ b.onpointermove=e=>{if(document.elementFromPoint(e.clientX,e.clientY)!==b)release()};
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=b.onpointerleave=release;
+ b.oncontextmenu=e=>e.preventDefault()
+}
+el('through').onclick=()=>write('through');
+el('center').onclick=()=>write('visibility');
+el('clear').onclick=()=>write('clear');
+el('shot').onclick=()=>write('shot');
+let y;
+el('pad').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);y=e.clientY};
+el('pad').onpointermove=e=>{if(e.target.hasPointerCapture(e.pointerId)){write('scroll',Math.round((y-e.clientY)*2));y=e.clientY}};
+el('stop').onclick=()=>write('ask','');
+el('listen').onclick=()=>write('listen');
+el('send').onclick=()=>{
+ const text=el('box').value;
+ if(pendingSend&&pendingSend.text===text&&Date.now()-pendingSend.time<60000)return;
+ if(!text){write('ask','');return}
+ const id=1+Math.floor(Math.random()*2147483646);
+ if(write('ask',text,id))pendingSend={id,text,time:Date.now()};
+};
+connect()
+</script></html>

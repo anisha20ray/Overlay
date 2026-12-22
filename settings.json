@@ -1,0 +1,15 @@
+{
+  "movement": 30,
+  "resize": 24,
+  "opacityStep": 5,
+  "minimumOpacity": 22,
+  "scrollPercent": 100,
+  "reverseScroll": false,
+  "typingTimeout": 60,
+  "autoExitTyping": true,
+  "holdDelay": 350,
+  "repeatInterval": 60,
+  "exitSeconds": 7,
+  "offTaps": 3,
+  "tapSeconds": 4
+}
