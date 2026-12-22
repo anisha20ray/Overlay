@@ -11,5 +11,12 @@
   "repeatInterval": 60,
   "exitSeconds": 7,
   "offTaps": 3,
-  "tapSeconds": 4
+  "tapSeconds": 4,
+  "whisperBackend": "Local",
+  "sarvamKey": "Windows Credential Manager",
+  "sarvamModel": "saaras:v4",
+  "sarvamLanguage": "en-IN",
+  "sarvamStream": "balanced",
+  "sarvamLookback": 4,
+  "sarvamLimit": 120
 }

@@ -20,7 +20,7 @@ void status(std::wstring);
 void layout(){
  if(!controller)return;
  RECT r;GetClientRect(win,&r);
- r.left=9;r.top=46;r.right-=9;r.bottom-=10;
+ r.left=9;r.top=74;r.right-=9;r.bottom-=10;
  controller->put_Bounds(r);
  controller->NotifyParentWindowPositionChanged();
 }

@@ -3,7 +3,7 @@ const js=fs.readFileSync('phone.html','utf8').split('<script>')[1].split('</scri
 let active,under,timers=new Map(),sent=[],sockets=0;
 function timer(f,t){timers.set(t,f);return t}
 const elements={};
-for(const id of ['center','up','down','left','right','clear','opacity','percent','abort','signal','gesture','stop','listen','send','wm','wp','hm','hp','through','shot','pad','box'])elements[id]={classList:{toggle(){}},setPointerCapture(){},hasPointerCapture(){return true}};
+for(const id of ['audio','center','up','down','left','right','clear','opacity','percent','abort','signal','gesture','stop','listen','send','wm','wp','hm','hp','through','shot','pad','box'])elements[id]={setAttribute(){},classList:{toggle(){}},setPointerCapture(){},hasPointerCapture(){return true}};
 const context={
  WebSocket:class{
   constructor(){active=this;sockets++;this.readyState=1;this.bufferedAmount=0}
@@ -45,7 +45,7 @@ active.onmessage({data:'Ready|Off|80|0|0|hidden'});assert.equal(elements.center.
 elements.center.onclick();assert.deepEqual(sent.pop(),{op:'visibility'});
 active.onmessage({data:'Ready|Off|80|0|0|visible'});assert.equal(elements.center.textContent,'Hide');
 elements.box.value='a';elements.box.oninput({});assert.deepEqual(sent.pop(),{op:'draft',value:'a'});
-active.readyState=3;active.onclose();elements.box.value='abc';elements.box.oninput({});
+elements.audio.onclick();assert.deepEqual(sent.pop(),{op:'audioSource',value:'Sarvam'});active.readyState=3;active.onclose();elements.box.value='abc';elements.box.oninput({});
 timers.get(1500)();assert.equal(sockets,2);active.onopen();
 assert.deepEqual(sent.pop(),{op:'draft',value:'abc'});
 elements.box.value='hello';elements.send.onclick();const submission=sent.pop();
@@ -57,3 +57,4 @@ elements.box.value='next';elements.send.onclick();const next=sent.pop();
 elements.box.value='new edit';elements.box.oninput({});ack(next.requestId);
 assert.equal(elements.box.value,'new edit');
 console.log('Phone controls and reconnect passed');
+

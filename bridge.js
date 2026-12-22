@@ -47,6 +47,7 @@ function syncText(e,next){
  }
  state.remote=next?{base,tail,value:next,rendered:e.value??e.innerText??''}:null;
 }
+if(op==='draftCommit'){state.remote=null;return state.status}
 if(op==='draft'){
  if(state.busy||stop()||state.starting||!editor())return 'Check draft';
  try{syncText(editor(),value);return state.status='Ready'}catch{return state.status='Check draft'}

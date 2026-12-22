@@ -93,3 +93,13 @@ WheelPlus release: with Remote ON, including during typing, hold the scroll modi
 
 Shift + equals and numeric keypad plus enter + in typing mode. Wheel ready indicates the modifier is down. Scrolling indicates input received. Raw Input fallback may also scroll the focused application.
 Touchpad build: turn Remote ON and hold Shift before placing two fingers on the pad. Scroll ready means the modifier is recognized. Scroll: Touchpad means direct contact input. Scroll: Keyboard means wheel input. Raw input does not suppress native scrolling in other applications.
+
+## Sarvam live transcription
+
+Run the Sarvam build and open Tools > Settings. Use Next to find Whisper Backend. Set it to Sarvam and click Save. Click the Sarvam Key row and enter your subscription key in the Windows Password field. The key saves immediately to Windows Credential Manager. It is never written to the settings JSON.
+
+Sarvam Model defaults to saaras:v4. Sarvam Language defaults to en-IN and also supports hi-IN and auto. Sarvam Stream switches between balanced and fast. Sarvam Lookback defaults to 4 seconds and accepts 0 to 15 seconds. Sarvam Limit sets the maximum live session duration in seconds. Save applies changes to subsequent recordings.
+
+With Sarvam selected and the overlay visible on ChatGPT or Gemini, the microphone keeps the lookback window in memory. Mic buffer ON indicates that it is recording. Give it four seconds to fill the default buffer. Press the configured Local Whisper hotkey to send the buffered audio and continue streaming live. The textbox updates through the same draft command as keyboard typing. Press the hotkey again to finish into a draft, or use Ask AI to finalize and send. The Local backend retains the existing Whisper behavior. Hide the overlay or switch the backend to Local to stop the microphone buffer.
+
+Sarvam processes streamed audio online and may charge for usage. It needs internet access and a subscription key. It does not need CUDA or an NVIDIA GPU.

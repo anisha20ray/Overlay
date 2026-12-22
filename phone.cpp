@@ -16,6 +16,8 @@ namespace ws=beast::websocket;
 using tcp=net::ip::tcp;
 using Error=boost::system::error_code;
 static std::atomic<int> mode{0},delayMs{350},repeatMs{60},required{3};
+static std::atomic<bool> sarvamSelected{false};
+void phoneAudioSource(bool selected){sarvamSelected=selected;}
 void phoneMode(int m,int delay,int interval,int tapsNeeded){mode=m;delayMs=delay;repeatMs=interval;required=tapsNeeded;}
 static std::atomic<bool> pass{false};
 static std::atomic<int> opacity{100},taps{0};
@@ -119,7 +121,7 @@ struct Session:std::enable_shared_from_this<Session>{
    if(j["op"]=="ping"){
     static const char* labels[]={"Ready","Listening","Preparing","Send clicked","Starting mic","Check mic","Check draft","Check attachment","Image attached","Attaching","Clearing","Draft cleared"};
     const char* label=labels[indicator.load()];
-    s->reply=std::string(label)+(pass.load()?"|On":"|Off")+"|"+std::to_string(opacity.load())+"|"+std::to_string(taps.load())+"|"+std::to_string(closing.load())+(shown.load()?"|visible":"|hidden")+"|"+std::to_string(mode.load())+"|"+std::to_string(delayMs.load())+"|"+std::to_string(repeatMs.load())+"|"+std::to_string(required.load())+"|"+std::to_string(sentRequest.load());
+    s->reply=std::string(label)+(pass.load()?"|On":"|Off")+"|"+std::to_string(opacity.load())+"|"+std::to_string(taps.load())+"|"+std::to_string(closing.load())+(shown.load()?"|visible":"|hidden")+"|"+std::to_string(mode.load())+"|"+std::to_string(delayMs.load())+"|"+std::to_string(repeatMs.load())+"|"+std::to_string(required.load())+"|"+std::to_string(sentRequest.load())+(sarvamSelected?"|Sarvam":"|Built-in");
     s->socket.async_write(net::buffer(s->reply),[s](Error e,size_t){if(!e)s->read();});
     return;
    }
@@ -140,7 +142,8 @@ struct Session:std::enable_shared_from_this<Session>{
     auto side=v.get<std::string>();
     if(side=="w+"||side=="w-"||side=="h+"||side=="h-")deliver("resize",0,side);
    }
-   if(j["op"]=="listen")deliver("listen",0,{});
+   if(j["op"]=="audioSource"&&(v=="Built-in"||v=="Sarvam"))deliver("audioSource",0,v.get<std::string>());
+   if(j["op"]=="listen")deliver("phoneListen",0,{});
    if(j["op"]=="draft"&&v.is_string())deliver("draft",0,v.get<std::string>());
    if(j["op"]=="ask"&&v.is_string())deliver("askAI",j.value("requestId",nlohmann::json{}).is_number_integer()?j["requestId"].get<int>():0,v.get<std::string>());
    s->read();

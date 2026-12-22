@@ -114,7 +114,7 @@ template<class F,class L>void drawPanel(RECT r,F fill,L label){
   if(settingsPage){
    auto& v=options[a];
    button({174,y,230,y+32},L"-");
-   label({232,y,w-76,y+32},wide(v.dump()),RGB(109,241,211));
+   label({232,y,w-76,y+32},a=="sarvamKey"?(!sarvam::keyConfigured?L"Set API key":L"Update API key"):wide(v.is_string()?v.get<std::string>():v.dump()),RGB(109,241,211));
    button({w-72,y,w-12,y+32},L"+");
   }else{
    auto k=working[a].get<std::string>();
@@ -171,11 +171,17 @@ void panelClick(POINT p,RECT r){
   auto a=rowName(i);
   if(settingsPage){
    auto& v=options[a];
-   if(v.is_boolean())v=!v.get<bool>();
+   if(a=="sarvamKey"){notice=sarvam::editKey(win)?"Sarvam key saved to Windows":"Sarvam key unchanged";}
+   else if(v.is_string()){
+    const std::vector<std::string> choices=a=="whisperBackend"?std::vector<std::string>{"Local","Sarvam"}:a=="sarvamModel"?std::vector<std::string>{"saaras:v4","saaras:v3-realtime"}:a=="sarvamLanguage"?std::vector<std::string>{"en-IN","hi-IN","auto"}:std::vector<std::string>{"balanced","fast"};
+    auto found=std::find(choices.begin(),choices.end(),v.get<std::string>());
+    auto index=found==choices.end()?0:int(found-choices.begin());
+    int count=int(choices.size());v=choices[(index+(x<232?-1:1)+count)%count];
+   }else if(v.is_boolean())v=!v.get<bool>();
    else{
     int step=a=="holdDelay"?50:a=="scrollPercent"||a=="repeatInterval"?10:1;
-    int low=a=="minimumOpacity"?22:a=="repeatInterval"?20:1;
-    int high=a=="exitSeconds"||a=="tapSeconds"||a=="offTaps"?30:a=="minimumOpacity"?90:1000;
+    int low=a=="sarvamLookback"?0:a=="sarvamLimit"?10:a=="minimumOpacity"?22:a=="repeatInterval"?20:1;
+    int high=a=="sarvamLookback"?15:a=="sarvamLimit"?300:a=="exitSeconds"||a=="tapSeconds"||a=="offTaps"?30:a=="minimumOpacity"?90:1000;
     v=std::clamp(v.get<int>()+(x<232?-step:step),low,high);
    }
   }else if(x>=w-66){working[a]="";notice="Disabled. Save to apply";}

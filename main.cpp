@@ -7,6 +7,7 @@
 #include "geometry.h"
 #include "controls.h"
 #include "shortcuts.h"
+#include "sarvam.h"
 namespace fs=std::filesystem;
 HWND win{};
 fs::path root,base;
@@ -35,6 +36,18 @@ void syncControls(){phoneControls(pct,guardOff.count);InvalidateRect(win,nullptr
 ULONGLONG started=0;
 std::string pending;
 int pendingRequest=0;
+void phoneAudioSource(bool);
+bool phoneSarvam=false;
+bool sarvamSession=false,sarvamSend=false;
+unsigned sarvamJob=0;
+std::string sarvamText;
+int sarvamRequest=0;
+void cancelSarvam(bool disarm=false){
+ ++sarvamJob;
+ sarvamSession=sarvamSend=false;sarvamText.clear();
+ sarvam::cancel();
+ if(disarm)sarvam::stopMic();
+}
 struct Command{unsigned stamp;std::string op;int amount;std::string text;};
 std::mutex guard;
 std::deque<Command> queue;
@@ -43,17 +56,21 @@ void enqueue(unsigned stamp,std::string op,int n,std::string text){
  if(op=="phone"&&!queue.empty()&&queue.back().op==op&&queue.back().stamp==stamp){
   queue.back().amount=std::clamp(queue.back().amount+n,-1200,1200);return;
  }
- if(queue.size()<32||op=="result")queue.push_back({stamp,op,n,std::move(text)});
+ if(op=="sarvamDraft"&&!queue.empty()&&queue.back().op==op&&queue.back().amount==n){
+  queue.back().text=std::move(text);return;
+ }
+ if(queue.size()<32||op=="result"||op.starts_with("sarvam"))queue.push_back({stamp,op,n,std::move(text)});
 }
 void repaint(){InvalidateRect(win,nullptr,FALSE);}
 void status(std::wstring s){
  if(s.starts_with(L"Sent #")){phoneSent(_wtoi(s.c_str()+6));s=L"Send clicked";}
  if(s==L"Scroll: Inside"){source=L"Inside";repaint();return;}
- if((local||processing)||s==message)return;
+ if((local||processing||(sarvamSession&&(s==L"Ready"||s==L"Listening")))||s==message)return;
  message=s;phoneStatus(s);repaint();
 }
 void endTyping(bool);
 void resetPage(){
+ cancelSarvam(true);
  endTyping(true);
  asking=false;
  ++epoch;ready=scrollBusy=pollBusy=false;delta=0;
@@ -78,6 +95,40 @@ void moveTo(RECT r){
 }
 #include "tools_panel.h"
 void action(std::string op,std::string text={},int requestId=0){
+ if(op=="audioSource"){
+  if(!sarvamSession&&!local&&!processing&&message!=L"Listening"&&message!=L"Starting mic"){
+   phoneSarvam=text=="Sarvam";phoneAudioSource(phoneSarvam);repaint();
+  }
+  return;
+ }
+ if(op=="phoneListen")op=phoneSarvam?"sarvamListen":"listen";
+ if(sarvamSession&&op=="askAI"){
+  sarvamSend=true;sarvamText=std::move(text);sarvamRequest=requestId;
+  sarvam::lookback=opt("sarvamLookback");sarvam::ending=true;sarvam::cv.notify_one();
+  status(L"Finalizing Sarvam");return;
+ }
+ if(sarvamSession&&(op=="clear"||op=="emergencyHide"||op=="toggleVisibility"))cancelSarvam(true);
+ if(sarvamSession&&(op=="draft"||op=="typing"||op=="listen"))return;
+ if(op=="sarvamListen"||(op=="localWhisper"&&settings["whisperBackend"]=="Sarvam")){
+  if(sarvamSession){
+   sarvam::lookback=opt("sarvamLookback");sarvam::ending=true;sarvam::cv.notify_one();
+   status(L"Finalizing Sarvam");return;
+  }
+  if(!trusted()||!IsWindowVisible(win)||toolsPage||local||processing)return;
+  if(message==L"Listening"||message==L"Preparing"||message==L"Starting mic")return;
+  auto secret=sarvam::key();
+  if(secret.empty()){status(L"Set Sarvam key in Tools");return;}
+  if(!sarvam::startMic()){status(L"Check microphone");return;}
+  sarvam::lookback=opt("sarvamLookback");
+  unsigned job=++sarvamJob;
+  if(!sarvam::start(std::move(secret),wide(settings["sarvamModel"].get<std::string>()),
+     wide(settings["sarvamLanguage"].get<std::string>()),wide(settings["sarvamStream"].get<std::string>()),
+     [stamp=epoch.load(),job](auto kind,int,auto draft){enqueue(stamp,kind,int(job),std::move(draft));})){
+   status(L"Sarvam is busy");return;
+  }
+  endTyping(true);run("draftCommit");started=GetTickCount64();
+  sarvamSession=true;status(L"Sarvam listening");return;
+ }
  if(op=="keyboardRemote"){endTyping();remote=!remote;refreshKeys();return;}
  if(op=="tools"){if(!through&&!exitAt)panel(!toolsPage);return;}
  if(op=="cancelExit"){exitAt=0;phoneExit(0);repaint();return;}
@@ -191,6 +242,19 @@ void rawWheel(HRAWINPUT handle){
  rawDelta=std::clamp(rawDelta+((mouse.usButtonFlags&RI_MOUSE_WHEEL)?-n:n),-1400,1400);
 }
 void tick(){
+ bool armedSarvam=(phoneSarvam||settings["whisperBackend"]=="Sarvam")&&IsWindowVisible(win)&&trusted()&&!toolsPage&&
+    !local&&!processing&&message!=L"Listening"&&message!=L"Starting mic"&&sarvam::keyConfigured;
+ bool wasBuffering=sarvam::buffering();
+ if(sarvamSession||armedSarvam){
+  static ULONGLONG nextMicAttempt=0;
+  auto now=GetTickCount64();
+  if(!sarvam::buffering()&&now>=nextMicAttempt){sarvam::startMic();nextMicAttempt=now+3000;}
+  sarvam::lookback=opt("sarvamLookback");
+  if(sarvamSession&&now-started>=1000ULL*opt("sarvamLimit")&&!sarvam::ending.exchange(true)){
+   sarvam::cv.notify_one();status(L"Finalizing Sarvam");
+  }
+ }else if(sarvam::buffering())sarvam::stopMic();
+ if(wasBuffering!=(sarvam::buffering()))repaint();
  if(rawDelta&&GetTickCount64()>=rawDue){
   if(GetTickCount64()-hookAt.load()>=100&&wheelGate.load()&&rawEpoch==epoch)
    PostMessage(win,WM_APP+2,rawEpoch,rawDelta);
@@ -217,7 +281,17 @@ void tick(){
  }
  if(scrollUntil&&GetTickCount64()>scrollUntil){scrollUntil=0;repaint();}
  for(auto& c:batch){
-  if(c.op=="result"){
+  if(c.op.starts_with("sarvam")){
+   if(!sarvamSession||c.stamp!=epoch||unsigned(c.amount)!=sarvamJob)continue;
+   if(c.op=="sarvamDraft"){run("draft",c.text);continue;}
+   sarvamSession=false;
+   if(c.op=="sarvamDone"){
+    if(sarvamSend)run("askAI",sarvamText,sarvamRequest);
+    else run("draftCommit");
+    status(L"Sarvam draft ready");
+   }else status(L"Sarvam connection failed");
+   sarvamSend=false;sarvamText.clear();
+  }else if(c.op=="result"){
    processing=false;
    if(c.stamp==epoch&&trusted()){
     if(c.text.empty())status(L"No transcription");
@@ -266,10 +340,15 @@ void paint(){
  label({10,4,108,42},service?L"\u2039  Services":L"Overlay",RGB(111,232,205));
  label({110,4,w<620?w-210:w-342,42},!notice.empty()&&!toolsPage?wide(notice):through?(guardOff.count?L"Off: "+std::to_wstring(guardOff.count)+L"/"+std::to_wstring(opt("offTaps")):L"Click-through"):message,message.starts_with(L"Listening")?RGB(89,250,189):RGB(220,230,248));
  if(w>=620)label({w-340,4,w-211,42},L"Scroll: "+source,scrollUntil?RGB(89,250,189):RGB(220,230,248));
- label({w-210,2,w-100,22},wheelArmed?(scrollUntil&&source==L"Touchpad"?L"Touchpad":scrollUntil&&source==L"Keyboard"?L"Scrolling":L"Scroll ready"):remote?L"Remote ON":L"Remote OFF",remote?RGB(91,246,195):RGB(176,188,208));
+ label({w-210,2,w-100,22},wheelArmed?(scrollUntil&&source==L"Touchpad"?L"Touchpad":scrollUntil&&source==L"Keyboard"?L"Scrolling":L"Scroll ready"):sarvamSession?L"Sarvam live":sarvam::buffering()?L"Mic buffer ON":remote?L"Remote ON":L"Remote OFF",remote?RGB(91,246,195):RGB(176,188,208));
  label({w-210,22,w-100,44},url.empty()?L"Retry phone":L"Copy phone");
  label({w-100,4,w-53,42},service?L"\u21bb":L"");
  label({w-53,4,w-6,42},L"\u00d7");
+ }
+ if(service&&!toolsPage){
+  fill({4,45,w-4,72},RGB(28,39,57));
+  label({5,45,w/2,72},sarvamSession?L"Sarvam live":sarvam::buffering()?L"Mic buffer ON":message);
+  label({w/2,45,w-5,72},L"Scroll: "+source);
  }
  if(toolsPage)drawPanel(r,fill,label);
  else if(!service)for(int i:{1,2,3}){
@@ -366,7 +445,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
   if(exitAt){exitAt=0;phoneExit(0);repaint();return 0;}
   if(through||!IsWindowVisible(h))return 0;
   secondsLeft=opt("exitSeconds");phoneExit(secondsLeft);exitAt=GetTickCount64()+secondsLeft*1000;repaint();return 0;
- case WM_DESTROY:releaseTextKeys();stopWheel();closeView();unbind(h);stopPhone();PostQuitMessage(0);return 0;
+ case WM_DESTROY:sarvam::captureWorker.request_stop();if(sarvam::captureWorker.joinable())sarvam::captureWorker.join();cancelSarvam(true);releaseTextKeys();stopWheel();closeView();unbind(h);stopPhone();PostQuitMessage(0);return 0;
  }
  return DefWindowProc(h,m,w,l);
 }
@@ -392,11 +471,13 @@ int WINAPI wWinMain(HINSTANCE app,HINSTANCE,PWSTR,int){
   excluded=SetWindowDisplayAffinity(win,WDA_EXCLUDEFROMCAPTURE);
   defaults=Config::parse(load("defaults.json"));keys=defaults;keys.update(Config::parse(load("shortcuts.json")));
   settings=Config::parse(load("settings-defaults.json"));settings.update(Config::parse(load("settings.json")));
+  sarvam::keyConfigured=!sarvam::key().empty();
   refreshKeys();
   RAWINPUTDEVICE device{1,2,RIDEV_INPUTSINK,win};
   rawAvailable=RegisterRawInputDevices(&device,1,sizeof(device))!=FALSE;
   RAWINPUTDEVICE touch{13,5,RIDEV_INPUTSINK,win};
   padRegistered=RegisterRawInputDevices(&touch,1,sizeof(touch))!=FALSE;
+  sarvam::startPolling();
   startWheel();
   connectPhone();
   SetTimer(win,1,20,nullptr);SetTimer(win,2,500,nullptr);show(true);

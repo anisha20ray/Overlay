@@ -2,7 +2,7 @@
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Native Overlay</title>
 <style>
-*{box-sizing:border-box}body{background:#101523;color:#dde6ff;font:16px system-ui;margin:auto;max-width:560px;padding:12px;display:grid;gap:9px;grid-template-columns:1fr 1fr;height:100dvh;grid-template-rows:minmax(156px,1fr) 48px 46px 52px 14dvh 54px 48px}
+*{box-sizing:border-box}body{background:#101523;color:#dde6ff;font:16px system-ui;margin:auto;max-width:560px;padding:12px;display:grid;gap:9px;grid-template-columns:1fr 1fr;height:100dvh;grid-template-rows:minmax(230px,1fr) 48px 46px 52px 14dvh 54px 48px}
 button,textarea,div{background:#222e45;color:inherit;border:1px solid #35425b;border-radius:17px;font:inherit;padding:12px}
 button,div{touch-action:none;user-select:none;-webkit-user-select:none}
 div,textarea{grid-column:span 2}div{display:grid;place-items:center;color:#97a8c7;background:radial-gradient(#35425b 1px, transparent 1px) 0 0/16px 16px}
@@ -17,13 +17,14 @@ nav button{position:absolute;width:32%;height:32%;border:0;border-radius:50%;bac
 #up,#down{left:34%}#down{bottom:0}#up{top:0}#left,#right{top:34%}#left{left:0}#right{right:0}
 #center{inset:33%;width:34%;height:34%;font-size:14px;font-weight:700;background:#77ebcb;color:#102631;box-shadow:0 0 0 4px #111d31}
 #center:active{background:#49b99d}
+aside{display:grid;gap:6px;justify-items:center}#audio{width:100%;max-width:190px;display:flex;border-radius:20px;padding:3px;background:#182138;touch-action:manipulation}#audio span{flex:1;padding:6px 0;border-radius:16px;font-size:13px}#audio span:first-child,#audio.active span:last-child{background:#77ebcb;color:#102631}#audio.active span:first-child{background:transparent;color:inherit}
 </style>
 <header><div id=pad><strong id=signal aria-live=polite>Connecting</strong><span id=gesture>Swipe to scroll</span></div>
-<nav aria-label="Move overlay">
+<aside><button id=audio role=switch aria-label="Use Sarvam transcription" aria-checked=false><span>Built-in</span><span>Sarvam</span></button><nav aria-label="Move overlay">
 <button id=up aria-label="Move up">&#9650;</button><button id=left aria-label="Move left">&#9664;</button>
 <button id=center>Hide</button>
 <button id=right aria-label="Move right">&#9654;</button><button id=down aria-label="Move down">&#9660;</button>
-</nav></header><section><button id=wm>Width &minus;</button><button id=wp>Width +</button><button id=hm>Height &minus;</button><button id=hp>Height +</button></section>
+</nav></aside></header><section><button id=wm>Width &minus;</button><button id=wp>Width +</button><button id=hm>Height &minus;</button><button id=hp>Height +</button></section>
 <button id=shot>Screenshot</button><button id=clear>Clear</button>
 <button id=listen>Listen</button><button id=stop>Stop &amp; Send</button><textarea id=box maxlength=1300 placeholder="Type directly into the chat" aria-label="Message"></textarea><button id=send>Text Send and Ask</button><button id=through>Click-through</button>
 <label>Opacity <input id=opacity type=range min=22 max=100 value=100><output id=percent>100%</output></label>
@@ -64,10 +65,13 @@ function connect(){
  socket=new WebSocket('ws://'+location.host+location.pathname);
  last=Date.now();
  socket.onopen=()=>{enabled(true);write("ping");if(pendingEdit)syncDraft()};
- socket.onmessage=e=>{last=Date.now();if(pendingEdit)syncDraft();const [msg,mode,pct,count,left,visibility,keyboard,delay,interval,required,sentId]=e.data.split('|');
+ socket.onmessage=e=>{last=Date.now();if(pendingEdit)syncDraft();const [msg,mode,pct,count,left,visibility,keyboard,delay,interval,required,sentId,audioMode]= e.data.split('|');
  if(pendingSend&&pendingSend.id===Number(sentId)&&el('box').value===pendingSend.text){el('box').value='';pendingSend=null}
  if(pendingSend&&msg==='Preparing')pendingSend.preparing=true;
  if(pendingSend?.preparing&&['Check draft','Check attachment','Check mic'].includes(msg))pendingSend=null;
+ sarvamSelected=audioMode==='Sarvam';
+ el('audio').classList.toggle('active',sarvamSelected);
+ el('audio').setAttribute('aria-checked',String(sarvamSelected));
  el('center').textContent=visibility==='hidden'?'Show':'Hide';holdDelay=+delay||350;repeatTime=+interval||60;el('signal').textContent=keyboard==='2'?'Typing ON':keyboard==='1'?'Remote ON \u00b7 '+msg:msg;el('listen').classList.toggle('active',msg==='Listening');el('abort').hidden=!(Number(left)>0);
  el('abort').textContent='Closing in '+left+'s \u00b7 Cancel exit';
  if(pct&&Date.now()>editingUntil){el('opacity').value=pct;el('percent').textContent=pct+'%'}
@@ -94,6 +98,8 @@ let y;
 el('pad').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);y=e.clientY};
 el('pad').onpointermove=e=>{if(e.target.hasPointerCapture(e.pointerId)){write('scroll',Math.round((y-e.clientY)*2));y=e.clientY}};
 el('stop').onclick=()=>write('ask','');
+let sarvamSelected=false;
+el('audio').onclick=()=>write('audioSource',sarvamSelected?'Built-in':'Sarvam');
 el('listen').onclick=()=>write('listen');
 el('send').onclick=()=>{
  const text=el('box').value;
